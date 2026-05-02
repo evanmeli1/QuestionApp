@@ -2,26 +2,51 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+:root { color-scheme: light; }
+.dark { color-scheme: dark; }
 
 body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+  background: linear-gradient(150deg, #fddfa0 0%, #fce9c6 40%, #fdf2dc 100%);
+  color: #1c1007;
+  min-height: 100vh;
 }
 
-@layer utilities {
-  .text-balance {
-    text-wrap: balance;
-  }
+.dark body {
+  background: #130a03;
+  color: #fdf6ec;
 }
+
+html { scroll-behavior: smooth; }
+
+/* Blob float animations */
+@keyframes blob-a {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33%       { transform: translate(30px, -25px) scale(1.05); }
+  66%       { transform: translate(-20px, 15px) scale(0.97); }
+}
+@keyframes blob-b {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33%       { transform: translate(-25px, 20px) scale(1.04); }
+  66%       { transform: translate(20px, -15px) scale(0.98); }
+}
+@keyframes blob-c {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50%       { transform: translate(18px, -30px) scale(1.06); }
+}
+
+.blob-1 { animation: blob-a 20s ease-in-out infinite; }
+.blob-2 { animation: blob-b 26s ease-in-out infinite; }
+.blob-3 { animation: blob-c 18s ease-in-out infinite; }
+.blob-4 { animation: blob-a 23s ease-in-out infinite reverse; }
+.blob-5 { animation: blob-b 28s ease-in-out infinite reverse; }
+.blob-6 { animation: blob-c 21s ease-in-out infinite reverse; }
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: #fce4a8; }
+::-webkit-scrollbar-thumb { background: #f59e0b; border-radius: 3px; }
+.dark ::-webkit-scrollbar-track { background: #1a0d05; }
+.dark ::-webkit-scrollbar-thumb { background: #92400e; }
+
+/* Inherit color-scheme so browser-native inputs render correctly */
+input, textarea, select { color-scheme: inherit; }
