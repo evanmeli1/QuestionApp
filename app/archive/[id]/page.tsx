@@ -29,10 +29,10 @@ async function getData(id: string) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const data = await getData(params.id)
-  if (!data) return { title: 'Not Found — DailyPolly' }
+  if (!data) return { title: 'Not Found | DailyPolly' }
   const pctA = data.counts.total === 0 ? 50 : Math.round((data.counts.a / data.counts.total) * 100)
   return {
-    title: `${data.question.text} — DailyPolly`,
+    title: `${data.question.text} | DailyPolly`,
     description: `${data.question.option_a} ${pctA}% · ${data.counts.total} votes`,
   }
 }

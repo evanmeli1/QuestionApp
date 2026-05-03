@@ -63,7 +63,7 @@ export default function CategoryPicker() {
 
   return (
     <div className="w-full max-w-2xl space-y-4">
-      <p className="text-xs font-semibold uppercase tracking-widest text-stone-400 dark:text-stone-500 text-center">
+      <p className="text-xs font-semibold uppercase tracking-widest text-stone-400 dark:text-stone-300 text-center">
         What should tomorrow&apos;s question be about?
       </p>
 
@@ -86,8 +86,8 @@ export default function CategoryPicker() {
                 ${isMyPick
                   ? 'bg-amber-400 dark:bg-amber-500 border-amber-400 dark:border-amber-500 text-stone-900'
                   : isDimmed
-                    ? 'bg-white/30 dark:bg-white/5 border-stone-100 dark:border-stone-800 text-stone-400 dark:text-stone-600'
-                    : 'bg-white/70 dark:bg-amber-950/40 border-orange-100 dark:border-amber-800/25 text-stone-700 dark:text-stone-200 hover:border-amber-300 dark:hover:border-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/40'
+                    ? 'bg-white/30 dark:bg-white/5 border-stone-100 dark:border-stone-700 text-stone-400 dark:text-stone-500'
+                    : 'bg-white/70 dark:bg-amber-950/60 border-orange-100 dark:border-amber-700/50 text-stone-700 dark:text-amber-100 hover:border-amber-300 dark:hover:border-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/60'
                 }`}
             >
               {loading === cat ? (
@@ -99,22 +99,15 @@ export default function CategoryPicker() {
                   {cat}
                 </span>
               ) : (
-                <>
-                  {cat}
-                  {voted && (
-                    <span className="ml-1.5 text-xs opacity-60">{pct}%</span>
-                  )}
-                </>
+                <>{cat}</>
               )}
             </motion.button>
           )
         })}
       </div>
 
-      <p className="text-xs text-stone-400 dark:text-stone-500 text-center">
-        {voted
-          ? `Your pick shapes tomorrow's question · ${total.toLocaleString()} votes today`
-          : 'Results shown after you pick · one vote per day'}
+      <p className="text-xs text-stone-400 dark:text-stone-300 text-center">
+        {voted ? 'Thanks for voting. Your pick helps shape tomorrow.' : 'One vote per day'}
       </p>
     </div>
   )

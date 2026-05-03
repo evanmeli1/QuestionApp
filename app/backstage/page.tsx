@@ -7,14 +7,6 @@ const CATEGORIES = [
   'Society', 'Ethics', 'Relationships', 'Pop Culture', 'Other',
 ]
 
-type Submission = {
-  id: string
-  text: string
-  category: string | null
-  submitted_at: string
-  status: string
-}
-
 type Question = {
   id: string
   text: string
@@ -36,6 +28,8 @@ type SponsoredSubmission = {
   option_d: string | null
   category: string | null
   sponsor_name: string | null
+  slot: 'main' | 'bonus'
+  duration_hours: number | null
   amount_paid: number
   status: string
   go_live_date: string | null
@@ -47,11 +41,14 @@ export default function AdminPage() {
   const [authed, setAuthed] = useState(false)
   const [authError, setAuthError] = useState(false)
 
-  const [submissions, setSubmissions] = useState<Submission[]>([])
   const [questions, setQuestions] = useState<Question[]>([])
   const [sponsored, setSponsored] = useState<SponsoredSubmission[]>([])
-  const [tab, setTab] = useState<'submissions' | 'questions' | 'add' | 'sponsored'>('add')
+  const [categoryVotes, setCategoryVotes] = useState<Record<string, number>>({})
+  const [bonusQueue, setBonusQueue] = useState<Array<{ id: string; text: string; active_at: string; expires_at: string; sponsor_name: string | null }>>([])
+  const [tab, setTab] = useState<'questions' | 'add' | 'sponsored' | 'category'>('add')
   const [goLiveDates, setGoLiveDates] = useState<Record<string, string>>({})
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editDraft, setEditDraft] = useState<Partial<SponsoredSubmission>>({})
 
   const [newQ, setNewQ] = useState({ text: '', option_a: '', option_b: '', option_c: '', option_d: '', category: '' })
   const [extraOptions, setExtraOptions] = useState(0)
@@ -62,15 +59,17 @@ export default function AdminPage() {
   const headers = { 'Content-Type': 'application/json', 'x-admin-password': password }
 
   const fetchData = useCallback(async () => {
-    const [s, q, sp] = await Promise.all([
-      fetch('/api/admin/submissions', { headers }).then((r) => r.json()),
+    const [q, sp, cv, bq] = await Promise.all([
       fetch('/api/admin/questions', { headers }).then((r) => r.json()),
       fetch('/api/admin/sponsored', { headers }).then((r) => r.json()),
+      fetch('/api/category-vote').then((r) => r.json()),
+      fetch('/api/admin/bonus-queue', { headers }).then((r) => r.json()),
     ])
-    if (!Array.isArray(s)) { setAuthError(true); return }
-    setSubmissions(s)
+    if (!Array.isArray(q)) { setAuthError(true); return }
     setQuestions(q)
     setSponsored(Array.isArray(sp) ? sp : [])
+    setCategoryVotes(cv && typeof cv === 'object' ? cv : {})
+    setBonusQueue(Array.isArray(bq) ? bq : [])
     setAuthed(true)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [password])
@@ -81,25 +80,11 @@ export default function AdminPage() {
     await fetchData()
   }
 
-  async function handleSubmissionAction(id: string, status: 'approved' | 'rejected') {
-    setActionError('')
-    const res = await fetch('/api/admin/submissions', {
-      method: 'PATCH',
-      headers,
-      body: JSON.stringify({ id, status }),
-    })
-    if (!res.ok) {
-      const d = await res.json().catch(() => ({}))
-      setActionError(d.error || 'Action failed.')
-      return
-    }
-    setSubmissions((prev) => prev.filter((s) => s.id !== id))
-  }
-
   async function handleSponsoredAction(id: string, action: 'approve' | 'reject') {
     setActionError('')
     const go_live_date = goLiveDates[id]
-    if (action === 'approve' && !go_live_date) {
+    const sub = sponsored.find(s => s.id === id)
+    if (action === 'approve' && sub?.slot === 'main' && !go_live_date) {
       alert('Set a go-live date first.')
       return
     }
@@ -114,6 +99,23 @@ export default function AdminPage() {
       return
     }
     setSponsored((prev) => prev.filter((s) => s.id !== id))
+  }
+
+  async function handleEditSave(id: string) {
+    setActionError('')
+    const res = await fetch('/api/admin/sponsored', {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ id, action: 'edit', ...editDraft }),
+    })
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}))
+      setActionError(d.error || 'Save failed.')
+      return
+    }
+    setSponsored((prev) => prev.map((s) => s.id === id ? { ...s, ...editDraft } : s))
+    setEditingId(null)
+    setEditDraft({})
   }
 
   async function handleAddQuestion(e: React.FormEvent) {
@@ -169,7 +171,7 @@ export default function AdminPage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <h1 className="text-2xl font-extrabold text-stone-900 dark:text-amber-50">Admin</h1>
         <div className="flex gap-2">
-          {(['add', 'questions', 'submissions', 'sponsored'] as const).map((t) => (
+          {(['add', 'questions', 'sponsored', 'category'] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -179,10 +181,7 @@ export default function AdminPage() {
                   : 'bg-white/60 dark:bg-amber-950/40 border border-orange-100 dark:border-amber-800/25 text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-amber-200'
               }`}
             >
-              {t === 'add' ? 'Add question' : t.charAt(0).toUpperCase() + t.slice(1)}
-              {t === 'submissions' && submissions.length > 0 && (
-                <span className="ml-2 bg-rose-500 text-white text-xs px-1.5 py-0.5 rounded-full">{submissions.length}</span>
-              )}
+              {t === 'add' ? 'Add question' : t === 'category' ? 'Category votes' : t.charAt(0).toUpperCase() + t.slice(1)}
               {t === 'sponsored' && sponsored.filter(s => s.status === 'pending').length > 0 && (
                 <span className="ml-2 bg-amber-500 text-white text-xs px-1.5 py-0.5 rounded-full">{sponsored.filter(s => s.status === 'pending').length}</span>
               )}
@@ -272,7 +271,7 @@ export default function AdminPage() {
           <div>
             <label className="text-sm font-medium text-stone-600 dark:text-stone-400 block mb-1">
               Category <span className="text-rose-400">*</span>
-              <span className="ml-1 text-stone-400 dark:text-stone-500 font-normal">(required — used for community picks)</span>
+              <span className="ml-1 text-stone-400 dark:text-stone-500 font-normal">(required, used for community picks)</span>
             </label>
             <select
               value={newQ.category}
@@ -329,6 +328,26 @@ export default function AdminPage() {
 
       {tab === 'sponsored' && (
         <div className="space-y-4">
+          {bonusQueue.length > 0 && (
+            <div className="bg-white/60 dark:bg-amber-950/30 border border-orange-100 dark:border-amber-800/25 rounded-2xl p-4 space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-widest text-stone-400 dark:text-stone-400">Bonus queue</p>
+              {bonusQueue.map((b, i) => {
+                const now = Date.now()
+                const activeMs = new Date(b.active_at).getTime()
+                const expiresMs = new Date(b.expires_at).getTime()
+                const isLive = activeMs <= now && expiresMs > now
+                return (
+                  <div key={b.id} className="flex items-center gap-3 text-sm">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${isLive ? 'bg-emerald-400' : 'bg-stone-300 dark:bg-stone-600'}`} />
+                    <span className="text-stone-700 dark:text-stone-200 truncate flex-1">{i + 1}. {b.text}{b.sponsor_name ? ` (by ${b.sponsor_name})` : ''}</span>
+                    <span className="text-xs text-stone-400 shrink-0 whitespace-nowrap">
+                      {isLive ? 'Live' : `Starts ${new Date(b.active_at).toLocaleString()}`}, ends {new Date(b.expires_at).toLocaleString()}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          )}
           {sponsored.length === 0 && (
             <p className="text-stone-400 text-center py-12">No sponsored submissions.</p>
           )}
@@ -338,28 +357,84 @@ export default function AdminPage() {
                 <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
                   s.status === 'pending' ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400' :
                   s.status === 'approved' ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400' :
+                  s.status === 'rejected' ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-400' :
                   'bg-stone-100 dark:bg-white/10 text-stone-500'
                 }`}>{s.status}</span>
+                <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
+                  s.slot === 'main'
+                    ? 'bg-stone-900 dark:bg-amber-50/20 text-amber-400 dark:text-amber-300'
+                    : 'bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-400'
+                }`}>{s.slot === 'main' ? 'Main ($100)' : `Bonus (${s.duration_hours ?? 24}hr)`}</span>
                 <span className="text-xs text-stone-400">${(s.amount_paid / 100).toFixed(2)} paid</span>
                 {s.sponsor_name && <span className="text-xs text-stone-400">by {s.sponsor_name}</span>}
               </div>
-              <p className="font-medium text-stone-800 dark:text-stone-100">{s.text}</p>
-              <p className="text-xs text-stone-400">{[s.option_a, s.option_b, s.option_c, s.option_d].filter(Boolean).join(' · ')}</p>
-              {s.category && <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">{s.category}</p>}
+              {editingId === s.id ? (
+                <div className="space-y-2">
+                  <textarea
+                    value={editDraft.text ?? s.text}
+                    onChange={(e) => setEditDraft(p => ({ ...p, text: e.target.value }))}
+                    rows={2}
+                    className={`${inputClass} resize-none text-sm`}
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['option_a', 'option_b', 'option_c', 'option_d'] as const).map((k, i) => (
+                      <input
+                        key={k}
+                        value={editDraft[k] ?? s[k] ?? ''}
+                        onChange={(e) => setEditDraft(p => ({ ...p, [k]: e.target.value }))}
+                        placeholder={`Option ${['A','B','C','D'][i]}${i > 1 ? ' (optional)' : ''}`}
+                        className={`${inputClass} text-sm`}
+                      />
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      value={editDraft.category ?? s.category ?? ''}
+                      onChange={(e) => setEditDraft(p => ({ ...p, category: e.target.value }))}
+                      placeholder="Category"
+                      className={`${inputClass} text-sm`}
+                    />
+                    <input
+                      value={editDraft.sponsor_name ?? s.sponsor_name ?? ''}
+                      onChange={(e) => setEditDraft(p => ({ ...p, sponsor_name: e.target.value }))}
+                      placeholder="Sponsor name"
+                      className={`${inputClass} text-sm`}
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => handleEditSave(s.id)} className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-stone-900 text-sm font-semibold transition-colors">Save</button>
+                    <button onClick={() => { setEditingId(null); setEditDraft({}) }} className="px-4 py-2 rounded-xl bg-stone-100 dark:bg-white/10 text-stone-600 dark:text-stone-400 text-sm font-semibold transition-colors">Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <p className="font-medium text-stone-800 dark:text-stone-100">{s.text}</p>
+                  <p className="text-xs text-stone-400">{[s.option_a, s.option_b, s.option_c, s.option_d].filter(Boolean).join(', ')}</p>
+                  {s.category && <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">{s.category}</p>}
+                </>
+              )}
               <p className="text-xs text-stone-400">{new Date(s.created_at).toLocaleString()}</p>
               {s.status === 'pending' && (
                 <div className="flex items-center gap-3 flex-wrap">
-                  <input
-                    type="date"
-                    value={goLiveDates[s.id] ?? ''}
-                    onChange={(e) => setGoLiveDates(prev => ({ ...prev, [s.id]: e.target.value }))}
-                    className="bg-white dark:bg-[#1e1006] border border-orange-200 dark:border-amber-800/40 rounded-xl px-3 py-2 text-stone-900 dark:text-amber-50 text-sm focus:outline-none focus:border-amber-400 transition-colors"
-                  />
+                  <button
+                    onClick={() => { setEditingId(s.id); setEditDraft({}) }}
+                    className="px-4 py-2 rounded-xl bg-stone-100 dark:bg-white/10 hover:bg-stone-200 dark:hover:bg-white/20 text-stone-600 dark:text-stone-400 text-sm font-semibold transition-colors"
+                  >
+                    Edit
+                  </button>
+                  {s.slot === 'main' && (
+                    <input
+                      type="date"
+                      value={goLiveDates[s.id] ?? ''}
+                      onChange={(e) => setGoLiveDates(prev => ({ ...prev, [s.id]: e.target.value }))}
+                      className="bg-white dark:bg-[#1e1006] border border-orange-200 dark:border-amber-800/40 rounded-xl px-3 py-2 text-stone-900 dark:text-amber-50 text-sm focus:outline-none focus:border-amber-400 transition-colors"
+                    />
+                  )}
                   <button
                     onClick={() => handleSponsoredAction(s.id, 'approve')}
                     className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-sm font-semibold transition-colors"
                   >
-                    Approve
+                    {s.slot === 'bonus' ? 'Approve (queued)' : 'Approve'}
                   </button>
                   <button
                     onClick={() => handleSponsoredAction(s.id, 'reject')}
@@ -374,32 +449,30 @@ export default function AdminPage() {
         </div>
       )}
 
-      {tab === 'submissions' && (
-        <div className="space-y-4">
-          {submissions.length === 0 && (
-            <p className="text-stone-400 text-center py-12">No pending submissions.</p>
+      {tab === 'category' && (
+        <div className="space-y-3 max-w-xl">
+          {Object.keys(categoryVotes).length === 0 && (
+            <p className="text-stone-400 text-center py-12">No votes yet today.</p>
           )}
-          {submissions.map((s) => (
-            <div key={s.id} className="bg-[#fef3d8]/80 dark:bg-amber-950/40 backdrop-blur-sm border border-amber-200/60 dark:border-amber-800/25 rounded-2xl p-5 space-y-3">
-              {s.category && <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">{s.category}</span>}
-              <p className="text-stone-700 dark:text-stone-200">{s.text}</p>
-              <p className="text-xs text-stone-400">{new Date(s.submitted_at).toLocaleString()}</p>
-              <div className="flex gap-3">
-                <button
-                  onClick={() => handleSubmissionAction(s.id, 'approved')}
-                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-sm font-semibold transition-colors"
-                >
-                  Approve
-                </button>
-                <button
-                  onClick={() => handleSubmissionAction(s.id, 'rejected')}
-                  className="px-4 py-2 rounded-xl bg-stone-100 dark:bg-white/10 hover:bg-stone-200 dark:hover:bg-white/20 text-stone-600 dark:text-stone-400 text-sm font-semibold transition-colors"
-                >
-                  Reject
-                </button>
-              </div>
-            </div>
-          ))}
+          {(() => {
+            const total = Object.values(categoryVotes).reduce((s, n) => s + n, 0)
+            return CATEGORIES.map((cat) => {
+              const count = categoryVotes[cat] ?? 0
+              const pct = total === 0 ? 0 : Math.round((count / total) * 100)
+              return (
+                <div key={cat} className="bg-[#fef3d8]/80 dark:bg-amber-950/40 backdrop-blur-sm border border-amber-200/60 dark:border-amber-800/25 rounded-xl px-4 py-3 flex items-center gap-4">
+                  <span className="text-sm font-semibold text-stone-700 dark:text-stone-200 w-28 shrink-0">{cat}</span>
+                  <div className="flex-1 bg-stone-100 dark:bg-white/10 rounded-full h-2 overflow-hidden">
+                    <div className="bg-amber-400 h-2 rounded-full transition-all" style={{ width: `${pct}%` }} />
+                  </div>
+                  <span className="text-sm text-stone-500 dark:text-stone-400 w-16 text-right shrink-0">{count} ({pct}%)</span>
+                </div>
+              )
+            })
+          })()}
+          <p className="text-xs text-stone-400 text-center pt-2">
+            Total votes today: {Object.values(categoryVotes).reduce((s, n) => s + n, 0).toLocaleString()}
+          </p>
         </div>
       )}
     </div>

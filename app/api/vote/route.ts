@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Question not found.' }, { status: 404 })
     }
 
-    if (question.status !== 'active') {
+    if (question.status !== 'active' && question.status !== 'bonus') {
       await redis.del(key) // Roll back
       return NextResponse.json({ error: 'This question is no longer accepting votes.' }, { status: 410 })
     }

@@ -10,8 +10,10 @@ export type Question = {
   option_d: string | null
   is_sponsored: boolean
   sponsor_name: string | null
-  status: 'pending' | 'candidate' | 'active' | 'archived'
+  status: 'pending' | 'candidate' | 'active' | 'archived' | 'bonus'
   goes_live_at: string | null
+  active_at: string | null
+  expires_at: string | null
   created_at: string
 }
 

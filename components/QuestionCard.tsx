@@ -2,11 +2,13 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import Link from 'next/link'
 import { createBrowserClient, Question, VoteCounts } from '@/lib/supabase'
 import VoteButtons from './VoteButtons'
 import ResultBars from './ResultBars'
 import ShareCard from './ShareCard'
 import CategoryPicker from './CategoryPicker'
+import BonusCard from './BonusCard'
 
 type OptionKey = 'a' | 'b' | 'c' | 'd'
 type StoredVote = { choice: OptionKey; counts: VoteCounts }
@@ -14,6 +16,9 @@ type StoredVote = { choice: OptionKey; counts: VoteCounts }
 type Props = {
   question: Question
   initialCounts: VoteCounts
+  bonusQuestion?: Question | null
+  bonusInitialCounts?: VoteCounts | null
+  showSponsorLink?: boolean
 }
 
 function storageKey(questionId: string) {
@@ -48,9 +53,10 @@ function getOptions(question: Question): Array<{ key: OptionKey; text: string }>
   return opts
 }
 
-export default function QuestionCard({ question, initialCounts }: Props) {
+export default function QuestionCard({ question, initialCounts, bonusQuestion, bonusInitialCounts, showSponsorLink }: Props) {
   const [counts, setCounts] = useState(initialCounts)
   const [voted, setVoted] = useState(false)
+  const [justVoted, setJustVoted] = useState(false)
   const [userChoice, setUserChoice] = useState<OptionKey | null>(null)
   const clientRef = useRef(createBrowserClient())
 
@@ -102,6 +108,7 @@ export default function QuestionCard({ question, initialCounts }: Props) {
       }))
     }
     setVoted(true)
+    setJustVoted(true)
     writeStoredVote(question.id, { choice, counts: newCounts })
   }
 
@@ -124,29 +131,33 @@ export default function QuestionCard({ question, initialCounts }: Props) {
         {question.text}
       </h1>
 
-      <AnimatePresence mode="wait">
-        {!voted ? (
-          <motion.div
-            key="buttons"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="flex flex-col items-center gap-4 w-full"
-          >
-            <VoteButtons
-              questionId={question.id}
-              options={options}
-              onVoted={handleVoted}
-            />
+      {/* Vote buttons: hidden when pre-loaded voted, ghost-fade when just voted this session */}
+      {!voted || justVoted ? (
+        <motion.div
+          animate={{ opacity: voted ? 0.18 : 1 }}
+          transition={{ duration: 0.5 }}
+          className={`flex flex-col items-center gap-4 w-full${voted ? ' pointer-events-none select-none' : ''}`}
+        >
+          <VoteButtons
+            questionId={question.id}
+            options={options}
+            onVoted={handleVoted}
+          />
+          {!voted && (
             <p className="text-stone-400 dark:text-stone-500 text-sm">
               {counts.total.toLocaleString()} {counts.total === 1 ? 'person has' : 'people have'} already voted
             </p>
-          </motion.div>
-        ) : (
+          )}
+        </motion.div>
+      ) : null}
+
+      {/* Results section animates in after voting */}
+      <AnimatePresence>
+        {voted && (
           <motion.div
-            key="results"
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4 }}
             className="flex flex-col items-center gap-5 w-full max-w-2xl"
           >
             <ResultBars
@@ -160,14 +171,35 @@ export default function QuestionCard({ question, initialCounts }: Props) {
               options={options}
               counts={counts}
             />
+
             <div className="w-full pt-2">
               <div className="flex items-center gap-3 mb-5">
                 <div className="flex-1 h-px bg-orange-100 dark:bg-amber-900/30" />
-                <p className="text-xs font-semibold uppercase tracking-widest text-stone-400 dark:text-stone-500 whitespace-nowrap">What&apos;s next</p>
+                <p className="text-xs font-semibold uppercase tracking-widest text-stone-400 dark:text-stone-300 whitespace-nowrap">What&apos;s next</p>
                 <div className="flex-1 h-px bg-orange-100 dark:bg-amber-900/30" />
               </div>
               <CategoryPicker />
             </div>
+
+            {showSponsorLink && (
+              <Link
+                href="/submit"
+                className="text-xs text-stone-400 dark:text-stone-400 hover:text-amber-600 dark:hover:text-amber-400 transition-colors"
+              >
+                Sponsor a question
+              </Link>
+            )}
+
+            {bonusQuestion && bonusInitialCounts && (
+              <div className="w-full pt-2">
+                <div className="flex items-center gap-3 mb-5">
+                  <div className="flex-1 h-px bg-orange-100 dark:bg-amber-900/30" />
+                  <p className="text-xs font-semibold uppercase tracking-widest text-stone-400 dark:text-stone-300 whitespace-nowrap">One more</p>
+                  <div className="flex-1 h-px bg-orange-100 dark:bg-amber-900/30" />
+                </div>
+                <BonusCard question={bonusQuestion} initialCounts={bonusInitialCounts} />
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

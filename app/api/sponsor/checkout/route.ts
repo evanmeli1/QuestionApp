@@ -4,6 +4,12 @@ import { assertContentTypeJson, sanitizeText, isValidCategory } from '@/lib/vali
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
 
+const DURATION_PRICES: Record<number, number> = {
+  1:  200,  // $2
+  12: 1000, // $10
+  24: 2000, // $20
+}
+
 function getOrigin(req: NextRequest): string {
   return req.nextUrl.origin
 }
@@ -22,10 +28,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid request.' }, { status: 400 })
   }
 
-  const { text, option_a, option_b, option_c, option_d, category, sponsor_name } = body as Record<string, unknown>
+  const { text, option_a, option_b, option_c, option_d, category, sponsor_name, duration_hours, slot } = body as Record<string, unknown>
 
   if (typeof text !== 'string' || typeof option_a !== 'string' || typeof option_b !== 'string') {
     return NextResponse.json({ error: 'Question and options A & B are required.' }, { status: 400 })
+  }
+
+  const isMain = slot === 'main'
+  const hours = isMain ? 24 : (typeof duration_hours === 'number' ? duration_hours : 24)
+  const unitAmount = isMain ? 10000 : DURATION_PRICES[hours] // $100 or duration price
+  if (!unitAmount) {
+    return NextResponse.json({ error: 'Invalid duration.' }, { status: 400 })
   }
 
   const cleanText = sanitizeText(text)
@@ -60,16 +73,16 @@ export async function POST(req: NextRequest) {
         price_data: {
           currency: 'usd',
           product_data: {
-            name: 'Sponsored Question — DailyPolly',
-            description: `"${cleanText}"`,
+            name: isMain ? 'Sponsored Main Question | DailyPolly' : 'Sponsored Bonus Question | DailyPolly',
+            description: `"${cleanText}" (${hours}hr slot)`,
           },
-          unit_amount: 100, // $1.00
+          unit_amount: unitAmount,
         },
         quantity: 1,
       }],
       mode: 'payment',
       success_url: `${origin}/submit?sponsored=success`,
-      cancel_url: `${origin}/submit?tab=sponsor`,
+      cancel_url: `${origin}/submit`,
       metadata: {
         text: cleanText,
         option_a: cleanA,
@@ -78,6 +91,8 @@ export async function POST(req: NextRequest) {
         option_d: cleanD,
         category: category as string,
         sponsor_name: cleanName,
+        slot: isMain ? 'main' : 'bonus',
+        duration_hours: String(hours),
       },
     })
 

@@ -1,7 +1,6 @@
 import { getServiceClient } from '@/lib/supabase'
 import QuestionCard from '@/components/QuestionCard'
 import CountdownTimer from '@/components/CountdownTimer'
-import Link from 'next/link'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,6 +11,21 @@ async function getActiveQuestion() {
     .select('*')
     .eq('status', 'active')
     .single()
+  return data
+}
+
+async function getActiveBonusQuestion() {
+  const db = getServiceClient()
+  const now = new Date().toISOString()
+  const { data } = await db
+    .from('questions')
+    .select('*')
+    .eq('status', 'bonus')
+    .lte('active_at', now)
+    .gt('expires_at', now)
+    .order('active_at', { ascending: true })
+    .limit(1)
+    .maybeSingle()
   return data
 }
 
@@ -30,7 +44,10 @@ async function getVoteCounts(questionId: string) {
 }
 
 export default async function HomePage() {
-  const question = await getActiveQuestion()
+  const [question, bonusQuestion] = await Promise.all([
+    getActiveQuestion(),
+    getActiveBonusQuestion(),
+  ])
 
   if (!question) {
     return (
@@ -44,12 +61,21 @@ export default async function HomePage() {
     )
   }
 
-  const initialCounts = await getVoteCounts(question.id)
+  const [initialCounts, bonusCounts] = await Promise.all([
+    getVoteCounts(question.id),
+    bonusQuestion ? getVoteCounts(bonusQuestion.id) : Promise.resolve(null),
+  ])
 
   return (
     <div className="flex flex-col items-center gap-8 w-full">
       <CountdownTimer />
-      <QuestionCard question={question} initialCounts={initialCounts} />
+      <QuestionCard
+        question={question}
+        initialCounts={initialCounts}
+        bonusQuestion={bonusQuestion ?? null}
+        bonusInitialCounts={bonusCounts}
+        showSponsorLink={!question.is_sponsored}
+      />
     </div>
   )
 }
