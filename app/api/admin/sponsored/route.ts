@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import Stripe from 'stripe'
 import { getServiceClient } from '@/lib/supabase'
 import { checkAdminAuth } from '@/lib/adminAuth'
-import { assertContentTypeJson } from '@/lib/validate'
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
+import { assertContentTypeJson, sanitizeText } from '@/lib/validate'
 
 function getClientIP(req: NextRequest): string {
   return (
@@ -42,7 +39,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON.' }, { status: 400 })
   }
 
-  const { id, action, go_live_date, text, option_a, option_b, option_c, option_d, category, sponsor_name } = body as Record<string, unknown>
+  const { id, action, text, option_a, option_b, option_c, option_d, category, sponsor_name } = body as Record<string, unknown>
 
   if (typeof id !== 'string') {
     return NextResponse.json({ error: 'Invalid request.' }, { status: 400 })
@@ -61,13 +58,13 @@ export async function PATCH(req: NextRequest) {
 
   if (action === 'edit') {
     const { error } = await db.from('sponsored_submissions').update({
-      text: typeof text === 'string' ? text.trim() : sub.text,
-      option_a: typeof option_a === 'string' ? option_a.trim() : sub.option_a,
-      option_b: typeof option_b === 'string' ? option_b.trim() : sub.option_b,
-      option_c: typeof option_c === 'string' && option_c.trim() ? option_c.trim() : null,
-      option_d: typeof option_d === 'string' && option_d.trim() ? option_d.trim() : null,
+      text: typeof text === 'string' ? sanitizeText(text) : sub.text,
+      option_a: typeof option_a === 'string' ? sanitizeText(option_a) : sub.option_a,
+      option_b: typeof option_b === 'string' ? sanitizeText(option_b) : sub.option_b,
+      option_c: typeof option_c === 'string' && option_c.trim() ? sanitizeText(option_c) : null,
+      option_d: typeof option_d === 'string' && option_d.trim() ? sanitizeText(option_d) : null,
       category: typeof category === 'string' ? category : sub.category,
-      sponsor_name: typeof sponsor_name === 'string' ? sponsor_name.trim() || null : sub.sponsor_name,
+      sponsor_name: typeof sponsor_name === 'string' ? sanitizeText(sponsor_name) || null : sub.sponsor_name,
     }).eq('id', id)
 
     if (error) return NextResponse.json({ error: 'Failed to update submission.' }, { status: 500 })
@@ -76,24 +73,37 @@ export async function PATCH(req: NextRequest) {
 
   if (action === 'approve') {
     const isBonus = sub.slot !== 'main'
+    const now = new Date()
 
     if (isBonus) {
       const durationHours = sub.duration_hours ?? 24
 
-      // Find the latest expires_at in the current bonus queue so we can append after it
+      // Check if a bonus question is currently live
+      const { data: liveBonus } = await db
+        .from('questions')
+        .select('id')
+        .eq('is_sponsored', true)
+        .eq('status', 'bonus')
+        .gt('expires_at', now.toISOString())
+        .maybeSingle()
+
+      const goLive = !liveBonus
+
+      // Next sort_order for the queue
       const { data: lastInQueue } = await db
         .from('questions')
-        .select('expires_at')
-        .eq('status', 'bonus')
-        .order('expires_at', { ascending: false })
+        .select('sort_order')
+        .eq('is_sponsored', true)
+        .eq('slot', 'bonus')
+        .eq('status', 'pending')
+        .order('sort_order', { ascending: false })
         .limit(1)
         .maybeSingle()
 
-      const now = new Date()
-      const activeAt = lastInQueue?.expires_at && new Date(lastInQueue.expires_at) > now
-        ? new Date(lastInQueue.expires_at)
-        : now
-      const expiresAt = new Date(activeAt.getTime() + durationHours * 60 * 60 * 1000)
+      const nextOrder = ((lastInQueue?.sort_order) ?? -1) + 1
+      const expiresAt = goLive
+        ? new Date(now.getTime() + durationHours * 3600 * 1000).toISOString()
+        : null
 
       const { error: insertError } = await db.from('questions').insert({
         text: sub.text,
@@ -104,58 +114,69 @@ export async function PATCH(req: NextRequest) {
         category: sub.category,
         is_sponsored: true,
         sponsor_name: sub.sponsor_name,
-        status: 'bonus',
-        active_at: activeAt.toISOString(),
-        expires_at: expiresAt.toISOString(),
+        slot: 'bonus',
+        duration_hours: durationHours,
+        status: goLive ? 'bonus' : 'pending',
+        sort_order: goLive ? null : nextOrder,
+        active_at: goLive ? now.toISOString() : null,
+        expires_at: expiresAt,
       })
 
       if (insertError) {
         console.error('Bonus approve insert error:', insertError)
         return NextResponse.json({ error: 'Failed to activate bonus question.' }, { status: 500 })
       }
+    } else {
+      // Main slot — check if a sponsored main question is currently live
+      const { data: liveMain } = await db
+        .from('questions')
+        .select('id')
+        .eq('is_sponsored', true)
+        .eq('slot', 'main')
+        .eq('status', 'active')
+        .maybeSingle()
 
-      await db.from('sponsored_submissions').update({ status: 'approved' }).eq('id', id)
-      return NextResponse.json({ ok: true })
+      const goLive = !liveMain
+
+      const { data: lastInQueue } = await db
+        .from('questions')
+        .select('sort_order')
+        .eq('is_sponsored', true)
+        .eq('slot', 'main')
+        .eq('status', 'pending')
+        .order('sort_order', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      const nextOrder = ((lastInQueue?.sort_order) ?? -1) + 1
+
+      const { error: insertError } = await db.from('questions').insert({
+        text: sub.text,
+        option_a: sub.option_a,
+        option_b: sub.option_b,
+        option_c: sub.option_c || null,
+        option_d: sub.option_d || null,
+        category: sub.category,
+        is_sponsored: true,
+        sponsor_name: sub.sponsor_name,
+        slot: 'main',
+        duration_hours: 24,
+        status: goLive ? 'active' : 'pending',
+        sort_order: goLive ? null : nextOrder,
+        goes_live_at: goLive ? now.toISOString() : null,
+      })
+
+      if (insertError) {
+        console.error('Main approve insert error:', insertError)
+        return NextResponse.json({ error: 'Failed to activate question.' }, { status: 500 })
+      }
     }
 
-    // Main slot
-    if (!go_live_date || typeof go_live_date !== 'string') {
-      return NextResponse.json({ error: 'go_live_date is required to approve a main slot.' }, { status: 400 })
-    }
-
-    const { error: insertError } = await db.from('questions').insert({
-      text: sub.text,
-      option_a: sub.option_a,
-      option_b: sub.option_b,
-      option_c: sub.option_c || null,
-      option_d: sub.option_d || null,
-      category: sub.category,
-      is_sponsored: true,
-      sponsor_name: sub.sponsor_name,
-      status: 'pending',
-      goes_live_at: new Date(`${go_live_date}T12:00:00-08:00`).toISOString(),
-    })
-
-    if (insertError) {
-      console.error('Main approve insert error:', insertError)
-      return NextResponse.json({ error: 'Failed to schedule question.' }, { status: 500 })
-    }
-
-    await db.from('sponsored_submissions').update({ status: 'approved', go_live_date }).eq('id', id)
+    await db.from('sponsored_submissions').update({ status: 'approved' }).eq('id', id)
     return NextResponse.json({ ok: true })
   }
 
   if (action === 'reject') {
-    if (sub.stripe_payment_intent) {
-      try {
-        const refundAmount = Math.floor(sub.amount_paid * 0.95)
-        await stripe.refunds.create({ payment_intent: sub.stripe_payment_intent, amount: refundAmount })
-      } catch (err) {
-        console.error('Refund error:', err)
-        return NextResponse.json({ error: 'Refund failed. Refund manually in Stripe dashboard.' }, { status: 500 })
-      }
-    }
-
     await db.from('sponsored_submissions').update({ status: 'rejected' }).eq('id', id)
     return NextResponse.json({ ok: true })
   }

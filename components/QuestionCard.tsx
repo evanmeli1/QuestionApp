@@ -5,9 +5,8 @@ import { motion, AnimatePresence } from 'framer-motion'
 import Link from 'next/link'
 import { createBrowserClient, Question, VoteCounts } from '@/lib/supabase'
 import VoteButtons from './VoteButtons'
-import ResultBars from './ResultBars'
 import ShareCard from './ShareCard'
-import CategoryPicker from './CategoryPicker'
+import VerdictPie from './VerdictPie'
 import BonusCard from './BonusCard'
 
 type OptionKey = 'a' | 'b' | 'c' | 'd'
@@ -18,7 +17,6 @@ type Props = {
   initialCounts: VoteCounts
   bonusQuestion?: Question | null
   bonusInitialCounts?: VoteCounts | null
-  showSponsorLink?: boolean
 }
 
 function storageKey(questionId: string) {
@@ -53,12 +51,13 @@ function getOptions(question: Question): Array<{ key: OptionKey; text: string }>
   return opts
 }
 
-export default function QuestionCard({ question, initialCounts, bonusQuestion, bonusInitialCounts, showSponsorLink }: Props) {
+export default function QuestionCard({ question, initialCounts, bonusQuestion, bonusInitialCounts }: Props) {
   const [counts, setCounts] = useState(initialCounts)
   const [voted, setVoted] = useState(false)
   const [justVoted, setJustVoted] = useState(false)
   const [userChoice, setUserChoice] = useState<OptionKey | null>(null)
   const clientRef = useRef(createBrowserClient())
+  const ownVoteRef = useRef<OptionKey | null>(null)
 
   const options = getOptions(question)
 
@@ -84,6 +83,10 @@ export default function QuestionCard({ question, initialCounts, bonusQuestion, b
         },
         (payload) => {
           const choice = payload.new.choice as OptionKey
+          if (ownVoteRef.current === choice) {
+            ownVoteRef.current = null
+            return
+          }
           setCounts((prev) => ({
             ...prev,
             [choice]: (prev[choice] ?? 0) + 1,
@@ -97,6 +100,7 @@ export default function QuestionCard({ question, initialCounts, bonusQuestion, b
   }, [question.id])
 
   function handleVoted(choice: OptionKey, newCounts: VoteCounts) {
+    ownVoteRef.current = choice
     setUserChoice(choice)
     if (newCounts.total > 0) {
       setCounts(newCounts)
@@ -160,7 +164,7 @@ export default function QuestionCard({ question, initialCounts, bonusQuestion, b
             transition={{ duration: 0.4 }}
             className="flex flex-col items-center gap-5 w-full max-w-2xl"
           >
-            <ResultBars
+            <VerdictPie
               options={options}
               counts={counts}
               userChoice={userChoice!}
@@ -172,33 +176,19 @@ export default function QuestionCard({ question, initialCounts, bonusQuestion, b
               counts={counts}
             />
 
-            <div className="w-full pt-2">
-              <div className="flex items-center gap-3 mb-5">
-                <div className="flex-1 h-px bg-orange-100 dark:bg-amber-900/30" />
-                <p className="text-xs font-semibold uppercase tracking-widest text-stone-400 dark:text-stone-300 whitespace-nowrap">What&apos;s next</p>
-                <div className="flex-1 h-px bg-orange-100 dark:bg-amber-900/30" />
-              </div>
-              <CategoryPicker />
-            </div>
-
-            {showSponsorLink && (
-              <Link
-                href="/submit"
-                className="text-xs text-stone-400 dark:text-stone-400 hover:text-amber-600 dark:hover:text-amber-400 transition-colors"
-              >
-                Sponsor a question
-              </Link>
-            )}
-
-            {bonusQuestion && bonusInitialCounts && (
-              <div className="w-full pt-2">
-                <div className="flex items-center gap-3 mb-5">
-                  <div className="flex-1 h-px bg-orange-100 dark:bg-amber-900/30" />
-                  <p className="text-xs font-semibold uppercase tracking-widest text-stone-400 dark:text-stone-300 whitespace-nowrap">One more</p>
-                  <div className="flex-1 h-px bg-orange-100 dark:bg-amber-900/30" />
-                </div>
+            {bonusQuestion && bonusInitialCounts ? (
+              <div className="w-full pt-4">
+                <div className="h-px bg-orange-100 dark:bg-amber-900/30 mb-8" />
                 <BonusCard question={bonusQuestion} initialCounts={bonusInitialCounts} />
               </div>
+            ) : (
+              <Link
+                href="/submit"
+                className="text-sm text-stone-400 dark:text-stone-500 hover:text-stone-600 dark:hover:text-stone-300 transition-colors"
+              >
+                Want your question here?{' '}
+                <span className="text-amber-600 dark:text-amber-400 font-semibold">Sponsor one →</span>
+              </Link>
             )}
           </motion.div>
         )}

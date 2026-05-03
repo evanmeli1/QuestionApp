@@ -1,6 +1,18 @@
 import Link from 'next/link'
 import { Question, VoteCounts } from '@/lib/supabase'
 
+function formatDate(dateStr: string | null): string | null {
+  if (!dateStr) return null
+  const d = new Date(dateStr)
+  if (isNaN(d.getTime())) return null
+  const now = new Date()
+  return d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+  })
+}
+
 type ArchivedQuestion = Question & { counts: VoteCounts }
 type OptionKey = 'a' | 'b' | 'c' | 'd'
 
@@ -36,11 +48,18 @@ export default function ArchiveGrid({ questions }: Props) {
             href={`/archive/${q.id}`}
             className="group bg-[#fef3d8]/80 dark:bg-amber-950/40 backdrop-blur-sm hover:bg-[#fdecc0]/90 dark:hover:bg-amber-900/30 border border-orange-100 dark:border-amber-800/25 rounded-2xl p-5 space-y-4 transition-all duration-200 hover:border-amber-200 dark:hover:border-amber-700/40 hover:shadow-md hover:shadow-amber-100 dark:hover:shadow-none"
           >
-            {q.category && (
-              <span className="text-xs font-semibold uppercase tracking-widest text-amber-600 dark:text-amber-400">
-                {q.category}
-              </span>
-            )}
+            <div className="flex items-center justify-between gap-2">
+              {q.category && (
+                <span className="text-xs font-semibold uppercase tracking-widest text-amber-600 dark:text-amber-400">
+                  {q.category}
+                </span>
+              )}
+              {q.is_sponsored && (
+                <span className="text-xs text-stone-400 dark:text-stone-500 shrink-0">
+                  {q.sponsor_name ? `by ${q.sponsor_name}` : 'Sponsored'}
+                </span>
+              )}
+            </div>
             <p className="font-semibold text-stone-700 dark:text-stone-200 leading-snug group-hover:text-stone-900 dark:group-hover:text-amber-50 transition-colors line-clamp-3">
               {q.text}
             </p>
@@ -64,7 +83,14 @@ export default function ArchiveGrid({ questions }: Props) {
               })}
             </div>
 
-            <p className="text-xs text-stone-400 dark:text-stone-600">{q.counts.total.toLocaleString()} votes</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs text-stone-400 dark:text-stone-600">{q.counts.total.toLocaleString()} votes</p>
+              {formatDate(q.goes_live_at ?? q.active_at ?? q.created_at) && (
+                <p className="text-xs text-stone-300 dark:text-stone-700">
+                  {formatDate(q.goes_live_at ?? q.active_at ?? q.created_at)}
+                </p>
+              )}
+            </div>
           </Link>
         )
       })}

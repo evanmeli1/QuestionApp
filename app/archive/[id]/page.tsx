@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { getServiceClient } from '@/lib/supabase'
 import ResultBars from '@/components/ResultBars'
 import { notFound } from 'next/navigation'
@@ -8,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 type Props = { params: { id: string } }
 
-async function getData(id: string) {
+const getData = cache(async function getData(id: string) {
   const db = getServiceClient()
 
   const { data: question } = await db.from('questions').select('*').eq('id', id).single()
@@ -25,7 +26,7 @@ async function getData(id: string) {
   }
 
   return { question, counts }
-}
+})
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const data = await getData(params.id)
@@ -49,11 +50,18 @@ export default async function QuestionPage({ params }: Props) {
         ← Archive
       </Link>
 
-      {question.category && (
-        <span className="text-xs font-semibold uppercase tracking-widest text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/40 px-3 py-1 rounded-full border border-amber-200 dark:border-amber-700/30">
-          {question.category}
-        </span>
-      )}
+      <div className="flex items-center gap-2 flex-wrap justify-center">
+        {question.is_sponsored && (
+          <span className="text-xs font-semibold text-stone-500 dark:text-stone-400 bg-stone-100 dark:bg-white/10 px-3 py-1 rounded-full border border-stone-200 dark:border-white/10">
+            {question.sponsor_name ? `Sponsored by ${question.sponsor_name}` : 'Sponsored'}
+          </span>
+        )}
+        {question.category && (
+          <span className="text-xs font-semibold uppercase tracking-widest text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/40 px-3 py-1 rounded-full border border-amber-200 dark:border-amber-700/30">
+            {question.category}
+          </span>
+        )}
+      </div>
 
       <h1 className="text-3xl sm:text-4xl font-extrabold text-center leading-tight text-stone-900 dark:text-amber-50">
         {question.text}

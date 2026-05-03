@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { createBrowserClient, Question, VoteCounts } from '@/lib/supabase'
 import VoteButtons from './VoteButtons'
-import ResultBars from './ResultBars'
+import ResultBarsSlim from './ResultBarsSlim'
 
 type OptionKey = 'a' | 'b' | 'c' | 'd'
 
@@ -43,6 +43,7 @@ export default function BonusCard({ question, initialCounts }: Props) {
   const [userChoice, setUserChoice] = useState<OptionKey | null>(null)
   const [timeLeft, setTimeLeft] = useState(question.expires_at ? formatTimeLeft(question.expires_at) : null)
   const clientRef = useRef(createBrowserClient())
+  const ownVoteRef = useRef<OptionKey | null>(null)
   const options = getOptions(question)
 
   useEffect(() => {
@@ -53,6 +54,11 @@ export default function BonusCard({ question, initialCounts }: Props) {
         if (['a', 'b', 'c', 'd'].includes(parsed.choice)) {
           setUserChoice(parsed.choice)
           setVoted(true)
+          // If server returned 0 votes (e.g. page loaded before vote committed),
+          // fall back to the counts we saved at vote time so the UI stays consistent.
+          if (parsed.counts?.total > 0) {
+            setCounts(prev => prev.total > 0 ? prev : parsed.counts)
+          }
         }
       }
     } catch {}
@@ -62,7 +68,7 @@ export default function BonusCard({ question, initialCounts }: Props) {
     if (!question.expires_at) return
     const interval = setInterval(() => {
       setTimeLeft(formatTimeLeft(question.expires_at!))
-    }, 30000)
+    }, 5000)
     return () => clearInterval(interval)
   }, [question.expires_at])
 
@@ -77,6 +83,10 @@ export default function BonusCard({ question, initialCounts }: Props) {
         filter: `question_id=eq.${question.id}`,
       }, (payload) => {
         const choice = payload.new.choice as OptionKey
+        if (ownVoteRef.current === choice) {
+          ownVoteRef.current = null
+          return
+        }
         setCounts((prev) => ({
           ...prev,
           [choice]: (prev[choice] ?? 0) + 1,
@@ -89,6 +99,7 @@ export default function BonusCard({ question, initialCounts }: Props) {
   }, [question.id])
 
   function handleVoted(choice: OptionKey, newCounts: VoteCounts) {
+    ownVoteRef.current = choice
     setUserChoice(choice)
     setCounts(newCounts.total > 0 ? newCounts : (prev) => ({
       ...prev,
@@ -103,20 +114,20 @@ export default function BonusCard({ question, initialCounts }: Props) {
 
   return (
     <div className="w-full max-w-2xl space-y-4 pt-2">
-      <div className="flex items-center gap-2 flex-wrap justify-center">
-        <span className="text-xs font-semibold text-stone-600 dark:text-stone-400 bg-stone-100 dark:bg-white/10 px-3 py-1 rounded-full border border-stone-200 dark:border-white/10">
-          {question.sponsor_name ? `Sponsored by ${question.sponsor_name}` : 'Sponsored'}
-        </span>
-        {question.category && (
-          <span className="text-xs font-semibold uppercase tracking-widest text-amber-800 dark:text-amber-400 bg-amber-200/60 dark:bg-amber-900/40 px-3 py-1 rounded-full border border-amber-300/50 dark:border-amber-700/30">
-            {question.category}
-          </span>
-        )}
-        {timeLeft && (
-          <span className="text-xs text-stone-400 dark:text-stone-400">
-            {timeLeft}
-          </span>
-        )}
+      <div className="flex flex-col items-center gap-1 text-center">
+        <p className="text-xs font-semibold uppercase tracking-widest text-stone-400 dark:text-stone-500">Sponsored by</p>
+        <p className="text-sm font-semibold text-amber-600 dark:text-amber-400">{question.sponsor_name ?? 'Anonymous'}</p>
+        <div className="flex items-center justify-center w-full">
+          {timeLeft && (
+            <span className="flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
+              </svg>
+              {timeLeft}
+            </span>
+          )}
+        </div>
       </div>
 
       <h2 className="text-xl sm:text-2xl font-extrabold text-center leading-tight text-stone-900 dark:text-amber-50 px-2">
@@ -126,7 +137,7 @@ export default function BonusCard({ question, initialCounts }: Props) {
       {!voted ? (
         <VoteButtons questionId={question.id} options={options} onVoted={handleVoted} />
       ) : (
-        <ResultBars options={options} counts={counts} userChoice={userChoice} />
+        <ResultBarsSlim options={options} counts={counts} userChoice={userChoice!} />
       )}
     </div>
   )

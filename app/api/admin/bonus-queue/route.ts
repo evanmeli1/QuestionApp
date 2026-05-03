@@ -18,10 +18,10 @@ export async function GET(req: NextRequest) {
   const db = getServiceClient()
   const { data, error } = await db
     .from('questions')
-    .select('id, text, active_at, expires_at, sponsor_name')
-    .eq('status', 'bonus')
-    .gt('expires_at', new Date().toISOString())
-    .order('active_at', { ascending: true })
+    .select('id, text, sponsor_name, slot, duration_hours, sort_order')
+    .eq('is_sponsored', true)
+    .eq('status', 'pending')
+    .order('sort_order', { ascending: true })
 
   if (error) return NextResponse.json({ error: 'Server error.' }, { status: 500 })
   return NextResponse.json(data ?? [])

@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { getServiceClient } from '@/lib/supabase'
 import QuestionCard from '@/components/QuestionCard'
 import CountdownTimer from '@/components/CountdownTimer'
@@ -10,23 +11,65 @@ async function getActiveQuestion() {
     .from('questions')
     .select('*')
     .eq('status', 'active')
-    .single()
+    .limit(1)
+    .maybeSingle()
   return data
 }
 
 async function getActiveBonusQuestion() {
   const db = getServiceClient()
   const now = new Date().toISOString()
-  const { data } = await db
+
+  const { data: live } = await db
     .from('questions')
     .select('*')
     .eq('status', 'bonus')
     .lte('active_at', now)
     .gt('expires_at', now)
-    .order('active_at', { ascending: true })
     .limit(1)
     .maybeSingle()
-  return data
+
+  if (live) return live
+
+  // Nothing live — try to promote the next queued bonus
+  const { data: next } = await db
+    .from('questions')
+    .select('*')
+    .eq('is_sponsored', true)
+    .eq('slot', 'bonus')
+    .eq('status', 'pending')
+    .order('sort_order', { ascending: true })
+    .limit(1)
+    .maybeSingle()
+
+  if (!next) return null
+
+  const durationHours = (next.duration_hours as number | null) ?? 24
+  const expiresAt = new Date(Date.now() + durationHours * 3600 * 1000).toISOString()
+
+  // Atomic update: only succeeds if still pending (guards against concurrent page loads)
+  const { data: promoted } = await db
+    .from('questions')
+    .update({ status: 'bonus', active_at: now, expires_at: expiresAt, sort_order: null })
+    .eq('id', next.id)
+    .eq('status', 'pending')
+    .select('*')
+    .single()
+
+  if (!promoted) {
+    // Another concurrent request won the race — fetch whatever is now live
+    const { data: winner } = await db
+      .from('questions')
+      .select('*')
+      .eq('status', 'bonus')
+      .lte('active_at', now)
+      .gt('expires_at', now)
+      .limit(1)
+      .maybeSingle()
+    return winner ?? null
+  }
+
+  return promoted
 }
 
 async function getVoteCounts(questionId: string) {
@@ -74,7 +117,6 @@ export default async function HomePage() {
         initialCounts={initialCounts}
         bonusQuestion={bonusQuestion ?? null}
         bonusInitialCounts={bonusCounts}
-        showSponsorLink={!question.is_sponsored}
       />
     </div>
   )

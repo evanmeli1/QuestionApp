@@ -30,6 +30,7 @@ function SubmitPageInner() {
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle')
   const [error, setError] = useState('')
   const [sponsoredSuccess, setSponsoredSuccess] = useState(false)
+  const [guidelinesOpen, setGuidelinesOpen] = useState(false)
 
   useEffect(() => {
     if (searchParams.get('sponsored') === 'success') setSponsoredSuccess(true)
@@ -92,44 +93,81 @@ function SubmitPageInner() {
     <div className="max-w-xl mx-auto space-y-8">
       <div className="space-y-2">
         <h1 className="text-3xl font-extrabold text-stone-900 dark:text-amber-50">Sponsor a question</h1>
-        <p className="text-stone-500 dark:text-stone-400">Your question shows up after users answer the main question. Pick how long it runs.</p>
+        <p className="text-stone-500 dark:text-stone-400">Pick a slot, write your question, and pay via Stripe. We review before it goes live.</p>
       </div>
 
-      {mainSlot && (
-        <div className="bg-stone-900 dark:bg-amber-50/10 border border-stone-700 dark:border-amber-300/20 rounded-xl px-4 py-3 flex items-center justify-between">
-          <div>
-            <p className="font-bold text-amber-400 dark:text-amber-300">Main daily question ($100)</p>
-            <p className="text-xs text-stone-400 dark:text-stone-400 mt-0.5">Your question as the featured question of the day</p>
+      <div className="grid grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => setMainSlot(false)}
+          className={`flex flex-col items-start gap-2 p-4 rounded-xl border text-left transition-all ${
+            !mainSlot
+              ? 'bg-amber-400 dark:bg-amber-500 border-amber-400 dark:border-amber-500 text-stone-900'
+              : 'bg-white/70 dark:bg-amber-950/40 border-orange-100 dark:border-amber-700/50 text-stone-700 dark:text-amber-100 hover:border-amber-300 dark:hover:border-amber-500'
+          }`}
+        >
+          <span className="text-xs font-bold uppercase tracking-wider opacity-70">Bonus slot</span>
+          <span className="font-extrabold text-xl leading-none">from $2</span>
+          <span className="text-xs leading-snug opacity-75">Shown after the main question</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMainSlot(true)}
+          className={`flex flex-col items-start gap-2 p-4 rounded-xl border text-left transition-all ${
+            mainSlot
+              ? 'bg-amber-400 dark:bg-amber-500 border-amber-400 dark:border-amber-500 text-stone-900'
+              : 'bg-white/70 dark:bg-amber-950/40 border-orange-100 dark:border-amber-700/50 text-stone-700 dark:text-amber-100 hover:border-amber-300 dark:hover:border-amber-500'
+          }`}
+        >
+          <span className="text-xs font-bold uppercase tracking-wider opacity-70">Main daily slot</span>
+          <span className="font-extrabold text-xl leading-none">$100</span>
+          <span className="text-xs leading-snug opacity-75">Your question is the day&apos;s question</span>
+        </button>
+      </div>
+
+      {!mainSlot && (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">How long should it run?</p>
+          <div className="grid grid-cols-3 gap-3">
+            {DURATIONS.map((d) => (
+              <button
+                key={d.hours}
+                type="button"
+                onClick={() => setDuration(d)}
+                className={`flex flex-col items-center py-4 rounded-xl border font-semibold transition-all ${
+                  duration.hours === d.hours
+                    ? 'bg-amber-400 dark:bg-amber-500 border-amber-400 dark:border-amber-500 text-stone-900'
+                    : 'bg-white/70 dark:bg-amber-950/40 border-orange-100 dark:border-amber-700/50 text-stone-700 dark:text-amber-100 hover:border-amber-300 dark:hover:border-amber-500'
+                }`}
+              >
+                <span className="text-lg">${d.price}</span>
+                <span className="text-xs mt-0.5 opacity-75">{d.label}</span>
+              </button>
+            ))}
           </div>
-          <button type="button" onClick={() => setMainSlot(false)} className="text-xs text-stone-500 hover:text-stone-300 transition-colors">Switch to bonus</button>
         </div>
       )}
 
-      {!mainSlot && <div className="grid grid-cols-3 gap-3">
-        {DURATIONS.map((d) => (
-          <button
-            key={d.hours}
-            type="button"
-            onClick={() => setDuration(d)}
-            className={`flex flex-col items-center py-4 rounded-xl border font-semibold transition-all ${
-              duration.hours === d.hours
-                ? 'bg-amber-400 dark:bg-amber-500 border-amber-400 dark:border-amber-500 text-stone-900'
-                : 'bg-white/70 dark:bg-amber-950/40 border-orange-100 dark:border-amber-700/50 text-stone-700 dark:text-amber-100 hover:border-amber-300 dark:hover:border-amber-500'
-            }`}
-          >
-            <span className="text-lg">${d.price}</span>
-            <span className="text-xs mt-0.5 opacity-75">{d.label}</span>
-          </button>
-        ))}
-      </div>}
-
-      <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/30 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-300 space-y-2">
-        <p>Inappropriate or offensive content will be rejected with no refund. Brand advertising and self-promotion will be rejected with no refund. We reserve the right to reject any submission. For all other rejections a 5% processing fee is deducted from the refund.</p>
+      <div className="border border-amber-200 dark:border-amber-800/30 rounded-xl overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setGuidelinesOpen(o => !o)}
+          className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 hover:bg-amber-100 dark:hover:bg-amber-900/30 transition-colors"
+        >
+          <span>Review guidelines</span>
+          <span className="text-xs">{guidelinesOpen ? '▲' : '▼'}</span>
+        </button>
+        {guidelinesOpen && (
+          <p className="px-4 py-3 text-sm text-amber-800 dark:text-amber-300 bg-amber-50/60 dark:bg-amber-900/10">
+            Inappropriate or offensive content will be rejected with no refund. Brand advertising and self-promotion will be rejected with no refund. We reserve the right to reject any submission. For all other rejections a 5% processing fee is deducted from the refund.
+          </p>
+        )}
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-5">
         <div className="space-y-2">
-          <label className="text-sm font-medium text-stone-600 dark:text-stone-400">Question</label>
+          <label className="text-sm font-medium text-stone-600 dark:text-stone-400">Question <span className="text-rose-400">*</span></label>
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -144,11 +182,11 @@ function SubmitPageInner() {
 
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-2">
-            <label className="text-sm font-medium text-stone-600 dark:text-stone-400">Option A</label>
+            <label className="text-sm font-medium text-stone-600 dark:text-stone-400">Option A <span className="text-rose-400">*</span></label>
             <input value={optA} onChange={(e) => setOptA(e.target.value)} required placeholder="Yes" maxLength={100} className={inputClass} />
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-medium text-stone-600 dark:text-stone-400">Option B</label>
+            <label className="text-sm font-medium text-stone-600 dark:text-stone-400">Option B <span className="text-rose-400">*</span></label>
             <input value={optB} onChange={(e) => setOptB(e.target.value)} required placeholder="No" maxLength={100} className={inputClass} />
           </div>
           {extraOptions >= 1 && (
@@ -188,7 +226,7 @@ function SubmitPageInner() {
         </div>
 
         <div className="space-y-2">
-          <label className="text-sm font-medium text-stone-600 dark:text-stone-400">Your name <span className="text-stone-400 font-normal">(optional, shown as "Sponsored by X")</span></label>
+          <label className="text-sm font-medium text-stone-600 dark:text-stone-400">Your name</label>
           <input value={sponsorName} onChange={(e) => setSponsorName(e.target.value)} placeholder="Anonymous" maxLength={50} className={inputClass} />
         </div>
 
@@ -204,23 +242,6 @@ function SubmitPageInner() {
         <p className="text-xs text-stone-400 text-center">Secure payment via Stripe. By submitting you agree to our review guidelines above. Approval timing is entirely at our discretion and no specific timeline is guaranteed.</p>
       </form>
 
-      <div className="border-t border-orange-100 dark:border-amber-900/40 pt-8 space-y-3">
-        <p className="text-xs font-semibold uppercase tracking-widest text-stone-400 dark:text-stone-400 text-center">Want the main slot?</p>
-        <div className="bg-[#fef3d8]/80 dark:bg-amber-950/40 backdrop-blur-sm border border-amber-200/60 dark:border-amber-800/25 rounded-2xl p-6 space-y-3">
-          <div className="flex items-center justify-between">
-            <p className="font-bold text-stone-900 dark:text-amber-50 text-lg">Main daily question</p>
-            <span className="text-2xl font-extrabold text-amber-600 dark:text-amber-400">$100</span>
-          </div>
-          <p className="text-sm text-stone-500 dark:text-stone-400">Your question becomes the featured question of the day, seen by everyone on the site. 24 hours, flat rate, no negotiation. Same review rules apply.</p>
-          <button
-            type="button"
-            onClick={() => { setMainSlot(true); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
-            className="w-full py-3 rounded-xl bg-stone-900 dark:bg-amber-50 text-amber-50 dark:text-stone-900 font-bold text-center transition-colors hover:bg-stone-700 dark:hover:bg-amber-200"
-          >
-            Get the main slot ($100)
-          </button>
-        </div>
-      </div>
     </div>
   )
 }

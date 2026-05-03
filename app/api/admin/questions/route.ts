@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
     const { data, error } = await db
       .from('questions')
       .select('id, text, option_a, option_b, option_c, option_d, category, status, goes_live_at, created_at')
+      .eq('is_sponsored', false)
       .order('created_at', { ascending: false })
       .limit(200)
 

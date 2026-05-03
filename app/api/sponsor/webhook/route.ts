@@ -45,11 +45,11 @@ export async function POST(req: NextRequest) {
       option_d: m.option_d || null,
       category: m.category || null,
       sponsor_name: m.sponsor_name || null,
-      slot: 'bonus',
+      slot: m.slot === 'main' ? 'main' : 'bonus',
       duration_hours: m.duration_hours ? parseInt(m.duration_hours) : 24,
       stripe_session_id: session.id,
       stripe_payment_intent: session.payment_intent as string,
-      amount_paid: session.amount_total ?? 100,
+      amount_paid: session.amount_total ?? 0,
       status: 'pending',
     })
 

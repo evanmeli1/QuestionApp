@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
       .from('questions')
       .select('id, status')
       .eq('id', questionId)
-      .single()
+      .maybeSingle()
 
     if (questionError || !question) {
       await redis.del(key) // Roll back the Redis key since vote is invalid

@@ -15,7 +15,7 @@ function secsUntilMidnightPT() {
   }).formatToParts(now)
 
   const get = (type: string) =>
-    parseInt(parts.find((p) => p.type === type)?.value ?? '0')
+    parseInt(parts.find((p) => p.type === type)?.value ?? '0', 10)
 
   const elapsed = get('hour') * 3600 + get('minute') * 60 + get('second')
   if (isNaN(elapsed)) return 0
@@ -84,7 +84,7 @@ export default function CountdownTimer() {
             {pad(s)}
           </p>
           <p className="text-xs font-semibold uppercase tracking-widest text-stone-500 dark:text-stone-500">
-            until next question · midnight PT
+            until next question
           </p>
         </motion.div>
       )}
