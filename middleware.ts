@@ -33,7 +33,10 @@ export async function middleware(req: NextRequest) {
 
   // Refresh the Supabase auth session on page navigations only — never on the API
   // hot paths (vote/next/daily), which carry no auth and must stay flood-fast.
-  if (!isApiRoute && process.env.NEXT_PUBLIC_SUPABASE_URL) {
+  // Skip entirely when there's no auth cookie, so anonymous visitors (the majority)
+  // never trigger an auth round-trip.
+  const hasAuthCookie = req.cookies.getAll().some((c) => c.name.startsWith('sb-'))
+  if (!isApiRoute && hasAuthCookie && process.env.NEXT_PUBLIC_SUPABASE_URL) {
     const supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,

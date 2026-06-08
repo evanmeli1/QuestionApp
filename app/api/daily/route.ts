@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getServiceClient } from '@/lib/supabase'
 import { readCountsBatch } from '@/lib/counters'
+import { rateLimit } from '@/lib/rateLimit'
+import { hashIP } from '@/lib/hashIP'
+import { getClientIP } from '@/lib/ip'
 import type { Choice, QuestionWithCounts } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
@@ -9,6 +12,14 @@ const VOTER_RE = /^[A-Za-z0-9:_-]{8,80}$/
 
 /** Today's shared daily set with live counts and the viewer's prior choices. */
 export async function GET(req: NextRequest) {
+  const limit = await rateLimit(`daily:${hashIP(getClientIP(req))}`, 60, 60)
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many requests. Slow down.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
+    )
+  }
+
   const voterId = req.nextUrl.searchParams.get('voterId') ?? ''
   const hasVoter = VOTER_RE.test(voterId)
 

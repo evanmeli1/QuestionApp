@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getServiceClient } from '@/lib/supabase'
 import { readCounts } from '@/lib/counters'
+import { rateLimit } from '@/lib/rateLimit'
+import { hashIP } from '@/lib/hashIP'
+import { getClientIP } from '@/lib/ip'
 import { isValidCategory } from '@/lib/validate'
 import type { Choice, QuestionWithCounts } from '@/lib/supabase'
 
@@ -31,6 +34,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid voter.' }, { status: 400 })
   }
 
+  const limit = await rateLimit(`next:${hashIP(getClientIP(req))}`, 120, 60)
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many requests. Slow down.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
+    )
+  }
+
   const db = getServiceClient()
 
   const [{ data: pool }, { data: seenRows }] = await Promise.all([
@@ -54,22 +65,24 @@ export async function GET(req: NextRequest) {
   if (unseen.length > 0) {
     questionId = pickRandom(unseen)
   } else {
-    // Everything's been seen — recycle the least-recently-seen in this category.
-    const poolIds = new Set(pool.map((q) => q.id as string))
+    // Everything's been seen — recycle the least-recently-seen IN THIS category.
+    // Scoping the query to this category's ids (rather than scanning the N oldest
+    // rows across all categories) guarantees we find the right one.
+    const poolIds = pool.map((q) => q.id as string)
     const { data: recycle } = await db
       .from('vote_history')
-      .select('question_id, choice, last_seen_at')
+      .select('question_id, choice')
       .eq('voter_id', voterId)
       .eq('source', 'category')
+      .in('question_id', poolIds)
       .order('last_seen_at', { ascending: true })
-      .limit(50)
+      .limit(2)
 
-    const oldest = (recycle ?? []).find(
-      (r) => poolIds.has(r.question_id as string) && r.question_id !== exclude
-    ) ?? (recycle ?? []).find((r) => poolIds.has(r.question_id as string))
+    // Prefer not to immediately repeat the one just shown.
+    const oldest = recycle?.find((r) => r.question_id !== exclude) ?? recycle?.[0]
 
     if (!oldest) {
-      questionId = pickRandom(pool.map((q) => q.id as string))
+      questionId = pickRandom(poolIds)
     } else {
       questionId = oldest.question_id as string
       yourChoice = oldest.choice as Choice

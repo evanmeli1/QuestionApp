@@ -75,7 +75,7 @@ async function insertDeduped(category: Category, rows: Array<{ option_a: string;
   for (const q of rows) {
     const a = q.option_a?.trim()
     const b = q.option_b?.trim()
-    if (!a || !b) continue
+    if (!a || !b || a.length > 80 || b.length > 80) continue // DB enforces 1..80
     const key = `${a}|||${b}`.toLowerCase()
     if (seen.has(key)) continue
     seen.add(key)

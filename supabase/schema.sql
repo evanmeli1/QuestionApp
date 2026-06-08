@@ -12,8 +12,8 @@
 -- ~10 shared questions per `day`, same for everyone, ordered by `position`.
 create table if not exists daily_questions (
   id          uuid primary key default gen_random_uuid(),
-  option_a    text not null,
-  option_b    text not null,
+  option_a    text not null check (char_length(option_a) between 1 and 80),
+  option_b    text not null check (char_length(option_b) between 1 and 80),
   category    text,
   day         date not null,
   position    smallint not null,
@@ -27,8 +27,8 @@ create index if not exists daily_questions_day_pos_idx on daily_questions (day, 
 -- Endless free-play bank, tagged by category.
 create table if not exists category_questions (
   id          uuid primary key default gen_random_uuid(),
-  option_a    text not null,
-  option_b    text not null,
+  option_a    text not null check (char_length(option_a) between 1 and 80),
+  option_b    text not null check (char_length(option_b) between 1 and 80),
   category    text not null,
   votes_a     integer not null default 0,
   votes_b     integer not null default 0,
@@ -57,6 +57,13 @@ create table if not exists profiles (
   created_at  timestamptz not null default now()
 );
 
--- All reads/writes go through the service-role key from server routes, so RLS can
--- stay disabled on these tables. (Enable + add policies if you ever expose them to
--- the anon key directly.)
+-- ── Lock down the tables ─────────────────────────────────────────────────────
+-- All app DB access goes through the service-role key in server routes, which
+-- BYPASSES row-level security. Enabling RLS with NO policies means the public
+-- anon key (shipped to the browser) gets zero table access via the REST API —
+-- it can only do auth. Without this, anyone with the anon key could read
+-- vote_history or rewrite questions/vote counts directly. Required.
+alter table daily_questions    enable row level security;
+alter table category_questions enable row level security;
+alter table vote_history       enable row level security;
+alter table profiles           enable row level security;

@@ -4,19 +4,11 @@ import { getRedis, voteKey } from '@/lib/redis'
 import { hashIP } from '@/lib/hashIP'
 import { rateLimit } from '@/lib/rateLimit'
 import { incrementCount, readCounts, isHotTake } from '@/lib/counters'
+import { getClientIP } from '@/lib/ip'
 import { isValidUUID, isValidChoice, isValidSource, assertContentTypeJson } from '@/lib/validate'
 import type { Choice, Source } from '@/lib/supabase'
 
 const VOTER_RE = /^[A-Za-z0-9:_-]{8,80}$/
-
-function getClientIP(req: NextRequest): string {
-  return (
-    req.ip ||
-    req.headers.get('x-real-ip') ||
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    '0.0.0.0'
-  )
-}
 
 export async function POST(req: NextRequest) {
   if (!assertContentTypeJson(req.headers.get('content-type'))) {
@@ -54,12 +46,13 @@ export async function POST(req: NextRequest) {
 
   const redis = getRedis()
   const key = voteKey(voterId, source as Source, questionId)
+  const db = getServiceClient()
 
-  // Atomic one-vote guard. Stores the choice so a re-tap can reveal the same side.
+  // Fast-path dedup: SET NX (90d). Stores the choice so a re-tap reveals the same side.
   const wasSet = await redis.set(key, choice, { nx: true, ex: 60 * 60 * 24 * 90 })
 
   if (wasSet === null) {
-    // Already voted — reveal current standings without double-counting.
+    // Recently voted — reveal current standings without double-counting.
     const prev = (await redis.get<string>(key)) as Choice | null
     const counts = await readCounts(source as Source, questionId)
     return NextResponse.json({
@@ -71,17 +64,38 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    // The DB primary key is the AUTHORITATIVE one-vote guard — independent of the
+    // Redis key's TTL, so a vote can never be counted twice even after it expires.
+    const { error: insErr } = await db.from('vote_history').insert({
+      voter_id: voterId,
+      source,
+      question_id: questionId,
+      choice,
+      last_seen_at: new Date().toISOString(),
+    })
+
+    if (insErr) {
+      if (insErr.code === '23505') {
+        // Already recorded in the DB (Redis key had expired) — reveal, don't recount.
+        const { data: existing } = await db
+          .from('vote_history')
+          .select('choice')
+          .eq('voter_id', voterId)
+          .eq('source', source)
+          .eq('question_id', questionId)
+          .maybeSingle()
+        const prev = (existing?.choice as Choice) ?? (choice as Choice)
+        const counts = await readCounts(source as Source, questionId)
+        return NextResponse.json({ already: true, choice: prev, counts, hotTake: isHotTake(counts, prev) })
+      }
+      // Unexpected DB error — roll back the guard so the user can retry.
+      await redis.del(key)
+      console.error('Vote insert error:', insErr)
+      return NextResponse.json({ error: 'Server error.' }, { status: 500 })
+    }
+
+    // Genuinely new vote — now count it.
     const counts = await incrementCount(source as Source, questionId, choice as Choice)
-
-    // Durable record (also the hard one-vote guarantee via the PK).
-    const db = getServiceClient()
-    await db
-      .from('vote_history')
-      .upsert(
-        { voter_id: voterId, source, question_id: questionId, choice, last_seen_at: new Date().toISOString() },
-        { onConflict: 'voter_id,source,question_id', ignoreDuplicates: true }
-      )
-
     return NextResponse.json({
       already: false,
       choice,
@@ -89,6 +103,9 @@ export async function POST(req: NextRequest) {
       hotTake: isHotTake(counts, choice as Choice),
     })
   } catch (err) {
+    // The DB row (if written) still guards against recounting on retry; clearing the
+    // Redis key lets the retry through to the 23505 reveal path.
+    await redis.del(key)
     console.error('Vote error:', err)
     return NextResponse.json({ error: 'Server error.' }, { status: 500 })
   }

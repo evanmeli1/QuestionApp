@@ -34,13 +34,16 @@ export default function WyrCard({ question, onNext, nextLabel = 'Next' }: Props)
 
   const revealed = choice !== null
 
+  // Reset when the question changes (free-play advances in place). Keyed on id only
+  // so an unrelated re-render can't wipe a just-voted state.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     setCounts(question.counts)
     setChoice(question.yourChoice)
     setHotTake(false)
     setLoading(null)
     setError(null)
-  }, [question.id, question.counts, question.yourChoice])
+  }, [question.id])
 
   const vote = useCallback(
     async (side: Choice) => {
