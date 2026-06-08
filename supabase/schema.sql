@@ -1,77 +1,62 @@
--- Run this in Supabase SQL editor
+-- Would You Rather — Supabase schema
+-- Apply in the Supabase SQL editor. Safe to re-run.
 
--- Questions pool
-CREATE TABLE questions (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  text text NOT NULL,
-  category text,
-  option_a text NOT NULL,
-  option_b text NOT NULL,
-  status text DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'archived')),
-  goes_live_at timestamptz,
-  created_at timestamptz DEFAULT now()
+-- ── Drop the old DailyPolly schema (one-time migration) ──────────────────────
+-- Uncomment and run once to remove the legacy polling tables.
+-- drop table if exists candidate_votes cascade;
+-- drop table if exists submissions cascade;
+-- drop table if exists votes cascade;
+-- drop table if exists questions cascade;
+
+-- ── Daily questions ──────────────────────────────────────────────────────────
+-- ~10 shared questions per `day`, same for everyone, ordered by `position`.
+create table if not exists daily_questions (
+  id          uuid primary key default gen_random_uuid(),
+  option_a    text not null,
+  option_b    text not null,
+  category    text,
+  day         date not null,
+  position    smallint not null,
+  votes_a     integer not null default 0,
+  votes_b     integer not null default 0,
+  created_at  timestamptz not null default now()
+);
+create index if not exists daily_questions_day_pos_idx on daily_questions (day, position);
+
+-- ── Category questions ───────────────────────────────────────────────────────
+-- Endless free-play bank, tagged by category.
+create table if not exists category_questions (
+  id          uuid primary key default gen_random_uuid(),
+  option_a    text not null,
+  option_b    text not null,
+  category    text not null,
+  votes_a     integer not null default 0,
+  votes_b     integer not null default 0,
+  created_at  timestamptz not null default now()
+);
+create index if not exists category_questions_category_idx on category_questions (category);
+
+-- ── Vote history ─────────────────────────────────────────────────────────────
+-- One row per (voter, source, question). PK enforces the one-vote rule and powers
+-- the no-repeat / least-recently-seen next-question logic.
+create table if not exists vote_history (
+  voter_id      text not null,          -- device uuid OR 'user:<auth uid>'
+  source        text not null,          -- 'daily' | 'category'
+  question_id   uuid not null,
+  choice        char(1) not null,       -- 'a' | 'b'
+  last_seen_at  timestamptz not null default now(),
+  created_at    timestamptz not null default now(),
+  primary key (voter_id, source, question_id)
+);
+create index if not exists vote_history_recycle_idx
+  on vote_history (voter_id, source, last_seen_at);
+
+-- ── Profiles (phase 2 — accounts) ────────────────────────────────────────────
+create table if not exists profiles (
+  user_id     uuid primary key references auth.users on delete cascade,
+  created_at  timestamptz not null default now()
 );
 
--- Votes
-CREATE TABLE votes (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  question_id uuid REFERENCES questions(id) ON DELETE CASCADE,
-  choice text NOT NULL CHECK (choice IN ('a', 'b')),
-  ip_hash text NOT NULL,
-  created_at timestamptz DEFAULT now(),
-  UNIQUE(question_id, ip_hash)
-);
-
--- Community submissions
-CREATE TABLE submissions (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  text text NOT NULL,
-  category text,
-  submitted_at timestamptz DEFAULT now(),
-  status text DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected'))
-);
-
--- Enable Realtime on votes table
-ALTER PUBLICATION supabase_realtime ADD TABLE votes;
-
--- Row Level Security: allow public reads on active/archived questions
-ALTER TABLE questions ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Public can read active and archived questions"
-  ON questions FOR SELECT
-  USING (status IN ('active', 'archived'));
-
--- Votes: public can insert, service role can do everything
-ALTER TABLE votes ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Anyone can vote"
-  ON votes FOR INSERT
-  WITH CHECK (true);
-CREATE POLICY "Anyone can read vote counts"
-  ON votes FOR SELECT
-  USING (true);
-
--- Submissions: public can insert
-ALTER TABLE submissions ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Anyone can submit"
-  ON submissions FOR INSERT
-  WITH CHECK (true);
-
--- pg_cron: rotate questions daily at midnight UTC
--- Run this separately after enabling the pg_cron extension in Supabase dashboard
-SELECT cron.schedule(
-  'rotate-question',
-  '0 0 * * *',
-  $$
-    UPDATE questions SET status = 'archived'
-    WHERE status = 'active';
-
-    UPDATE questions SET
-      status = 'active',
-      goes_live_at = now()
-    WHERE id = (
-      SELECT id FROM questions
-      WHERE status = 'pending'
-      ORDER BY created_at ASC
-      LIMIT 1
-    );
-  $$
-);
+-- All reads/writes go through the service-role key from server routes, so RLS can
+-- stay disabled on these tables. (Enable + add policies if you ever expose them to
+-- the anon key directly.)

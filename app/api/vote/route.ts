@@ -3,11 +3,13 @@ import { getServiceClient } from '@/lib/supabase'
 import { getRedis, voteKey } from '@/lib/redis'
 import { hashIP } from '@/lib/hashIP'
 import { rateLimit } from '@/lib/rateLimit'
-import { isValidUUID, isValidChoice, assertContentTypeJson } from '@/lib/validate'
+import { incrementCount, readCounts, isHotTake } from '@/lib/counters'
+import { isValidUUID, isValidChoice, isValidSource, assertContentTypeJson } from '@/lib/validate'
+import type { Choice, Source } from '@/lib/supabase'
+
+const VOTER_RE = /^[A-Za-z0-9:_-]{8,80}$/
 
 function getClientIP(req: NextRequest): string {
-  // req.ip is populated by Vercel's edge from the actual TCP connection — cannot be spoofed.
-  // Fall back to x-real-ip (also set by Vercel/nginx), then x-forwarded-for as last resort.
   return (
     req.ip ||
     req.headers.get('x-real-ip') ||
@@ -17,7 +19,6 @@ function getClientIP(req: NextRequest): string {
 }
 
 export async function POST(req: NextRequest) {
-  // Reject non-JSON requests (blocks simple form-based CSRF)
   if (!assertContentTypeJson(req.headers.get('content-type'))) {
     return NextResponse.json({ error: 'Invalid content type.' }, { status: 415 })
   }
@@ -28,102 +29,65 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Invalid JSON.' }, { status: 400 })
   }
-
   if (typeof body !== 'object' || body === null) {
     return NextResponse.json({ error: 'Invalid request.' }, { status: 400 })
   }
 
-  const { questionId, choice } = body as Record<string, unknown>
+  const { source, questionId, choice, voterId } = body as Record<string, unknown>
 
-  if (!isValidUUID(questionId)) {
+  if (!isValidSource(source) || !isValidUUID(questionId) || !isValidChoice(choice)) {
     return NextResponse.json({ error: 'Invalid request.' }, { status: 400 })
   }
-
-  if (!isValidChoice(choice)) {
-    return NextResponse.json({ error: 'Invalid choice.' }, { status: 400 })
+  if (typeof voterId !== 'string' || !VOTER_RE.test(voterId)) {
+    return NextResponse.json({ error: 'Invalid voter.' }, { status: 400 })
   }
 
-  const ip = getClientIP(req)
-  const ipHash = hashIP(ip)
-
-  // Global per-IP rate limit: 5 votes per minute across all questions (burst protection)
-  const globalLimit = await rateLimit(`vote:global:${ipHash}`, 5, 60)
-  if (!globalLimit.allowed) {
+  // Per-IP anti-abuse: caps how fast one connection can move counters.
+  const ipHash = hashIP(getClientIP(req))
+  const limit = await rateLimit(`vote:${ipHash}`, 30, 60)
+  if (!limit.allowed) {
     return NextResponse.json(
-      { error: 'Too many requests. Slow down.' },
-      {
-        status: 429,
-        headers: { 'Retry-After': String(globalLimit.retryAfterSeconds) },
-      }
+      { error: 'Too many votes. Slow down.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
     )
   }
 
   const redis = getRedis()
-  const key = voteKey(ipHash, questionId)
+  const key = voteKey(voterId, source as Source, questionId)
 
-  // Atomic SET NX EX — set only if key doesn't exist.
-  // This eliminates the check-then-set race condition. Returns "OK" if set, null if already exists.
-  const wasSet = await redis.set(key, '1', { nx: true, ex: 60 * 60 * 48 })
+  // Atomic one-vote guard. Stores the choice so a re-tap can reveal the same side.
+  const wasSet = await redis.set(key, choice, { nx: true, ex: 60 * 60 * 24 * 90 })
+
   if (wasSet === null) {
-    return NextResponse.json({ error: 'You already voted on this question.' }, { status: 409 })
+    // Already voted — reveal current standings without double-counting.
+    const prev = (await redis.get<string>(key)) as Choice | null
+    const counts = await readCounts(source as Source, questionId)
+    return NextResponse.json({
+      already: true,
+      choice: prev ?? choice,
+      counts,
+      hotTake: isHotTake(counts, (prev ?? choice) as Choice),
+    })
   }
 
   try {
+    const counts = await incrementCount(source as Source, questionId, choice as Choice)
+
+    // Durable record (also the hard one-vote guarantee via the PK).
     const db = getServiceClient()
+    await db
+      .from('vote_history')
+      .upsert(
+        { voter_id: voterId, source, question_id: questionId, choice, last_seen_at: new Date().toISOString() },
+        { onConflict: 'voter_id,source,question_id', ignoreDuplicates: true }
+      )
 
-    // Verify question is active — prevents voting on archived/pending questions
-    const { data: question, error: questionError } = await db
-      .from('questions')
-      .select('id, status')
-      .eq('id', questionId)
-      .maybeSingle()
-
-    if (questionError || !question) {
-      await redis.del(key) // Roll back the Redis key since vote is invalid
-      return NextResponse.json({ error: 'Question not found.' }, { status: 404 })
-    }
-
-    if (question.status !== 'active' && question.status !== 'bonus') {
-      await redis.del(key) // Roll back
-      return NextResponse.json({ error: 'This question is no longer accepting votes.' }, { status: 410 })
-    }
-
-    const { error: insertError } = await db.from('votes').insert({
-      question_id: questionId,
+    return NextResponse.json({
+      already: false,
       choice,
-      ip_hash: ipHash,
+      counts,
+      hotTake: isHotTake(counts, choice as Choice),
     })
-
-    if (insertError) {
-      if (insertError.code === '23505') {
-        // DB-level duplicate (Redis key already expired or desync) — do NOT roll back Redis
-        return NextResponse.json({ error: 'You already voted on this question.' }, { status: 409 })
-      }
-      await redis.del(key) // Roll back Redis on unexpected DB error
-      throw insertError
-    }
-
-    // Fetch counts without exposing ip_hash — only select `choice`
-    const { data: voteCounts, error: countError } = await db
-      .from('votes')
-      .select('choice')
-      .eq('question_id', questionId)
-
-    if (countError) {
-      console.error('Vote count error:', countError)
-      return NextResponse.json({ error: 'Server error.' }, { status: 500 })
-    }
-
-    const counts = { a: 0, b: 0, c: 0, d: 0, total: 0 }
-    for (const v of voteCounts ?? []) {
-      counts.total++
-      if (v.choice === 'a') counts.a++
-      else if (v.choice === 'b') counts.b++
-      else if (v.choice === 'c') counts.c++
-      else if (v.choice === 'd') counts.d++
-    }
-
-    return NextResponse.json({ success: true, counts })
   } catch (err) {
     console.error('Vote error:', err)
     return NextResponse.json({ error: 'Server error.' }, { status: 500 })

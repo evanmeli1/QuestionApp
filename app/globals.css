@@ -2,51 +2,48 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: light; }
-.dark { color-scheme: dark; }
-
-body {
-  background: linear-gradient(150deg, #fddfa0 0%, #fce9c6 40%, #fdf2dc 100%);
-  color: #1c1007;
-  min-height: 100vh;
+:root {
+  --bg: #F4ECDB;
+  --fg: #1E1A15;
+  --dot: rgba(30, 26, 21, 0.06);
+  color-scheme: light;
 }
 
-.dark body {
-  background: #130a03;
-  color: #fdf6ec;
+.dark {
+  --bg: #17130E;
+  --fg: #F1E7D4;
+  --dot: rgba(241, 231, 212, 0.05);
+  color-scheme: dark;
+}
+
+/* Warm paper with a faint printed dot-grid — crafted, not a gradient. */
+body {
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--dot) 1.1px, transparent 1.1px);
+  background-size: 22px 22px;
+  background-position: -11px -11px;
+  color: var(--fg);
+  min-height: 100vh;
 }
 
 html { scroll-behavior: smooth; }
 
-/* Blob float animations */
-@keyframes blob-a {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  33%       { transform: translate(30px, -25px) scale(1.05); }
-  66%       { transform: translate(-20px, 15px) scale(0.97); }
-}
-@keyframes blob-b {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  33%       { transform: translate(-25px, 20px) scale(1.04); }
-  66%       { transform: translate(20px, -15px) scale(0.98); }
-}
-@keyframes blob-c {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50%       { transform: translate(18px, -30px) scale(1.06); }
+/* Chunky inked scrollbar to match the borders. */
+::-webkit-scrollbar { width: 12px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--fg);
+  border: 3px solid var(--bg);
+  border-radius: 999px;
 }
 
-.blob-1 { animation: blob-a 20s ease-in-out infinite; }
-.blob-2 { animation: blob-b 26s ease-in-out infinite; }
-.blob-3 { animation: blob-c 18s ease-in-out infinite; }
-.blob-4 { animation: blob-a 23s ease-in-out infinite reverse; }
-.blob-5 { animation: blob-b 28s ease-in-out infinite reverse; }
-.blob-6 { animation: blob-c 21s ease-in-out infinite reverse; }
-
-/* Scrollbar */
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-track { background: #fce4a8; }
-::-webkit-scrollbar-thumb { background: #f59e0b; border-radius: 3px; }
-.dark ::-webkit-scrollbar-track { background: #1a0d05; }
-.dark ::-webkit-scrollbar-thumb { background: #92400e; }
-
-/* Inherit color-scheme so browser-native inputs render correctly */
 input, textarea, select { color-scheme: inherit; }
+
+/* Tactile "press into the page" for inked, shadowed buttons. */
+.press {
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.press:active {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0 0 var(--fg) !important;
+}

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { createServerClient } from '@supabase/ssr'
 
 const SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
@@ -13,22 +14,8 @@ const SECURITY_HEADERS: Record<string, string> = {
 // Mutating methods that should only come from our own origin
 const MUTATING_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE'])
 
-export function middleware(req: NextRequest) {
+export async function middleware(req: NextRequest) {
   const { pathname, origin: siteOrigin } = req.nextUrl
-
-  // Block the old admin URL entirely — return a plain 404 to avoid revealing the real path
-  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
-    return new NextResponse(null, { status: 404 })
-  }
-
-  // Stripe webhook must receive the raw body — skip CSRF and pass straight through
-  if (pathname === '/api/sponsor/webhook') {
-    const res = NextResponse.next()
-    for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
-      res.headers.set(key, value)
-    }
-    return res
-  }
 
   const isApiRoute = pathname.startsWith('/api/')
 
@@ -42,7 +29,27 @@ export function middleware(req: NextRequest) {
     }
   }
 
-  const res = NextResponse.next()
+  const res = NextResponse.next({ request: req })
+
+  // Refresh the Supabase auth session on page navigations only — never on the API
+  // hot paths (vote/next/daily), which carry no auth and must stay flood-fast.
+  if (!isApiRoute && process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    const supabase = createServerClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        cookies: {
+          getAll() {
+            return req.cookies.getAll()
+          },
+          setAll(cookiesToSet) {
+            cookiesToSet.forEach(({ name, value, options }) => res.cookies.set(name, value, options))
+          },
+        },
+      }
+    )
+    await supabase.auth.getUser()
+  }
 
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
     res.headers.set(key, value)

@@ -1,38 +1,38 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 
-export type Question = {
+export type Source = 'daily' | 'category'
+export type Choice = 'a' | 'b'
+
+export type WyrQuestion = {
   id: string
-  text: string
-  category: string | null
   option_a: string
   option_b: string
-  option_c: string | null
-  option_d: string | null
-  is_sponsored: boolean
-  sponsor_name: string | null
-  slot: 'main' | 'bonus' | null
-  duration_hours: number | null
-  sort_order: number | null
-  status: 'pending' | 'candidate' | 'active' | 'archived' | 'bonus'
-  goes_live_at: string | null
-  active_at: string | null
-  expires_at: string | null
+  category: string | null
+  votes_a: number
+  votes_b: number
   created_at: string
 }
 
-export type VoteCounts = {
+export type DailyQuestion = WyrQuestion & {
+  day: string
+  position: number
+}
+
+export type Counts = {
   a: number
   b: number
-  c: number
-  d: number
   total: number
 }
 
-export type Submission = {
+/** A question plus its live counts, optionally with the viewer's prior choice. */
+export type QuestionWithCounts = {
   id: string
-  text: string
-  submitted_at: string
-  status: 'pending' | 'approved' | 'rejected'
+  option_a: string
+  option_b: string
+  category: string | null
+  source: Source
+  counts: Counts
+  yourChoice: Choice | null
 }
 
 export function createBrowserClient(): SupabaseClient {
